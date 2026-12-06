@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -81,17 +83,33 @@ internal fun RecipeAssistant(book: JSONObject, day: LocalDate, submit: (() -> JS
         portions = it
         draft = null
     }
-    Row(modifier = androidx.compose.ui.Modifier.toggleable(value = withExtras, enabled = !busy,
-        role = androidx.compose.ui.semantics.Role.Checkbox,
-        onValueChange = { withExtras = it; draft = null }),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+    Row(
+        modifier =
+            androidx.compose.ui.Modifier.toggleable(
+                value = withExtras,
+                enabled = !busy,
+                role = androidx.compose.ui.semantics.Role.Checkbox,
+                onValueChange = {
+                    withExtras = it
+                    draft = null
+                },
+            ),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
         Checkbox(checked = withExtras, onCheckedChange = null)
         Text("Proposer des ingrédients à acheter")
     }
     if (withExtras) {
-        OutlinedTextField(value = place, onValueChange = { place = it; draft = null },
-            enabled = !busy, singleLine = true,
-            label = { Text("Ville ou code postal pour les prix") })
+        OutlinedTextField(
+            value = place,
+            onValueChange = {
+                place = it
+                draft = null
+            },
+            enabled = !busy,
+            singleLine = true,
+            label = { Text("Ville ou code postal pour les prix") },
+        )
     }
     Button(
         {
@@ -102,11 +120,12 @@ internal fun RecipeAssistant(book: JSONObject, day: LocalDate, submit: (() -> JS
                         domain.query(
                             book,
                             obj(
-                                "type" to "localRecipe",
-                                "text" to wish.value,
-                                "servings" to portions.toInt(),
-                                "day" to day.toString(),
-                            ).apply { if (withExtras) put("place", place.trim()) },
+                                    "type" to "localRecipe",
+                                    "text" to wish.value,
+                                    "servings" to portions.toInt(),
+                                    "day" to day.toString(),
+                                )
+                                .apply { if (withExtras) put("place", place.trim()) },
                         )
                     additions = proposal.optJSONArray("additions") ?: JSONArray()
                     draft = proposal.optJSONObject("recipe")
@@ -134,15 +153,23 @@ internal fun RecipeAssistant(book: JSONObject, day: LocalDate, submit: (() -> JS
     if (message.isNotEmpty()) Text(message)
     draft?.let { recipe ->
         key(recipe) {
-            Text("Brouillon", style = MaterialTheme.typography.titleMedium)
+            Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FoodArt(recipeArt(recipe.getString("name")), Modifier.size(60.dp))
+                Text("Brouillon", style = MaterialTheme.typography.titleMedium)
+            }
             if (additions.length() > 0) {
                 Text("Achats facultatifs · au choix", style = MaterialTheme.typography.titleMedium)
                 additions.objects().forEach { item ->
                     Text(item.getString("name") + " · " + item.getInt("grams") + " g")
                     Text(item.getString("price"), style = MaterialTheme.typography.bodySmall)
                 }
-                Text("Source : Open Prices / Open Food Facts · ODbL 1.0. Estimation pour la quantité utilisée.",
-                    style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Source : Open Prices / Open Food Facts · ODbL 1.0. Estimation pour la quantité utilisée.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
             val title = field("Nom de la recette", recipe.getString("name"))
             val duration = field("Durée en minutes", recipe.getInt("minutes").toString())

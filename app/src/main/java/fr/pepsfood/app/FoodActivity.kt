@@ -422,20 +422,33 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                                 )
                                     Text("Aucun produit trouvé.")
                                 visible.forEach { l ->
-                                    Text(
-                                        l.getString("name") +
-                                            " · " +
-                                            quantity(l.getInt("remaining")) +
-                                            " " +
-                                            l.getString("unit") +
-                                            " · " +
-                                            l.getString("location") +
-                                            " · " +
-                                            group(l) +
-                                            " · " +
-                                            (if (l.isNull("date")) "Date inconnue"
-                                            else l.getString("expiry") + " " + l.getString("date"))
-                                    )
+                                    Row(
+                                        verticalAlignment =
+                                            androidx.compose.ui.Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        FoodArt(
+                                            productArt(l.getString("name")),
+                                            Modifier.size(52.dp),
+                                        )
+                                        Text(
+                                            l.getString("name") +
+                                                " · " +
+                                                quantity(l.getInt("remaining")) +
+                                                " " +
+                                                l.getString("unit") +
+                                                " · " +
+                                                l.getString("location") +
+                                                " · " +
+                                                group(l) +
+                                                " · " +
+                                                (if (l.isNull("date")) "Date inconnue"
+                                                else
+                                                    l.getString("expiry") +
+                                                        " " +
+                                                        l.getString("date"))
+                                        )
+                                    }
                                 }
                                 if (lots.isNotEmpty())
                                     KitchenSection("Étiquettes des produits") {
@@ -518,7 +531,10 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                                             if (
                                                 item.getInt("quantity") == 1000 &&
                                                     item.getString("unit") == "pièce" &&
-                                                    item.getString("name").firstOrNull()?.isDigit() == true
+                                                    item
+                                                        .getString("name")
+                                                        .firstOrNull()
+                                                        ?.isDigit() == true
                                             )
                                                 item.getString("name")
                                             else
@@ -755,6 +771,8 @@ private fun StockForm(
                 brand = if (p.isNull("brand")) "" else p.getString("brand")
                 category = p.getString("category")
             }) {
+                FoodArt(productArt(p.getString("name")), Modifier.size(34.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(
                     p.getString("name") +
                         (if (p.isNull("brand")) "" else " · " + p.getString("brand"))
@@ -921,6 +939,7 @@ private fun Kitchen(b: JSONObject, today: LocalDate, submit: (() -> JSONObject) 
         }
     if (recipes.isNotEmpty()) {
         val recipe = recipes[choose("Recette", recipes.map { it.getString("name") })]
+        FoodArt(recipeArt(recipe.getString("name")), Modifier.size(112.dp))
         key(recipe.getString("id")) { CookingMode(recipe) }
         FoodInsights(b, "match", recipe)
         FoodInsights(b, "preview", submit = submit)

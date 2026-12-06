@@ -228,6 +228,10 @@ internal fun CatalogDialog(
                                         else "${r.getInt("minutes")} min",
                                     )
                                     .joinToString(" · "),
+                                recipeArt(
+                                    r.getString("title"),
+                                    r.getJSONArray("categories").strings().joinToString(" "),
+                                ),
                             ) {
                                 recipe = null
                                 id = r.getString("id")
@@ -249,6 +253,13 @@ internal fun CatalogDialog(
                                     r.getString("title"),
                                     Modifier.semantics { heading() },
                                     style = MaterialTheme.typography.headlineMedium,
+                                )
+                                FoodArt(
+                                    recipeArt(
+                                        r.getString("title"),
+                                        r.getJSONArray("categories").strings().joinToString(" "),
+                                    ),
+                                    Modifier.size(104.dp),
                                 )
                                 Text(
                                     (r.getJSONArray("categories").strings() +

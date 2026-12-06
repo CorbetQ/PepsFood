@@ -109,7 +109,12 @@ internal fun KitchenHero(title: String, detail: String) {
 }
 
 @Composable
-internal fun KitchenTile(title: String, detail: String, action: () -> Unit) {
+internal fun KitchenTile(
+    title: String,
+    detail: String,
+    illustration: Int? = null,
+    action: () -> Unit,
+) {
     Surface(
         onClick = action,
         shape = RoundedCornerShape(16.dp),
@@ -117,6 +122,10 @@ internal fun KitchenTile(title: String, detail: String, action: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (illustration != null) {
+                FoodArt(illustration, Modifier.size(60.dp))
+                Spacer(Modifier.width(12.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
