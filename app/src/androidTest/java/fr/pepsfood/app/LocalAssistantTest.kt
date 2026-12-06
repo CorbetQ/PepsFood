@@ -49,8 +49,14 @@ class LocalAssistantTest {
             ui.onNodeWithText("Envie ou plat (facultatif)")
                 .performScrollTo()
                 .performTextInput("soupe")
+            ui.onNodeWithText("Proposer des ingrédients à acheter").performScrollTo().performClick()
+            ui.onNodeWithText("Ville ou code postal pour les prix").performScrollTo().performTextInput("38000")
             ui.onNodeWithText("Proposer une recette").performScrollTo().performClick()
             waitText("Brouillon")
+            ui.onNodeWithText("Achats facultatifs · au choix").assertExists()
+            assertTrue(ui.onAllNodesWithText(" · 120 g", substring = true).fetchSemanticsNodes().isNotEmpty())
+            assertTrue(ui.onAllNodes(hasText("38000 ·", substring = true) or
+                hasText("Prix local indisponible")).fetchSemanticsNodes().isNotEmpty())
             assertEquals(
                 before.getJSONArray("recipes").length(),
                 book()!!.getJSONArray("recipes").length(),

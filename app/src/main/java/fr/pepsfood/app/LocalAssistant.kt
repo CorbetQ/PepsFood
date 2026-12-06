@@ -1,6 +1,7 @@
 package fr.pepsfood.app
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -72,10 +73,25 @@ internal fun RecipeAssistant(book: JSONObject, day: LocalDate, submit: (() -> JS
     }
     Text("Cuisiner mon stock", style = MaterialTheme.typography.titleLarge)
     val wish = field("Envie ou plat (facultatif)")
+    var withExtras by remember { mutableStateOf(false) }
+    var place by remember { mutableStateOf("") }
+    var additions by remember(book) { mutableStateOf(JSONArray()) }
     var portions by remember { mutableStateOf("2") }
     selection("Portions", (1..8).map { it.toString() }, portions) {
         portions = it
         draft = null
+    }
+    Row(modifier = androidx.compose.ui.Modifier.toggleable(value = withExtras, enabled = !busy,
+        role = androidx.compose.ui.semantics.Role.Checkbox,
+        onValueChange = { withExtras = it; draft = null }),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Checkbox(checked = withExtras, onCheckedChange = null)
+        Text("Proposer des ingrédients à acheter")
+    }
+    if (withExtras) {
+        OutlinedTextField(value = place, onValueChange = { place = it; draft = null },
+            enabled = !busy, singleLine = true,
+            label = { Text("Ville ou code postal pour les prix") })
     }
     Button(
         {
@@ -90,8 +106,9 @@ internal fun RecipeAssistant(book: JSONObject, day: LocalDate, submit: (() -> JS
                                 "text" to wish.value,
                                 "servings" to portions.toInt(),
                                 "day" to day.toString(),
-                            ),
+                            ).apply { if (withExtras) put("place", place.trim()) },
                         )
+                    additions = proposal.optJSONArray("additions") ?: JSONArray()
                     draft = proposal.optJSONObject("recipe")
                     message =
                         if (draft == null)
@@ -118,6 +135,15 @@ internal fun RecipeAssistant(book: JSONObject, day: LocalDate, submit: (() -> JS
     draft?.let { recipe ->
         key(recipe) {
             Text("Brouillon", style = MaterialTheme.typography.titleMedium)
+            if (additions.length() > 0) {
+                Text("Achats facultatifs · au choix", style = MaterialTheme.typography.titleMedium)
+                additions.objects().forEach { item ->
+                    Text(item.getString("name") + " · " + item.getInt("grams") + " g")
+                    Text(item.getString("price"), style = MaterialTheme.typography.bodySmall)
+                }
+                Text("Source : Open Prices / Open Food Facts · ODbL 1.0. Estimation pour la quantité utilisée.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
             val title = field("Nom de la recette", recipe.getString("name"))
             val duration = field("Durée en minutes", recipe.getInt("minutes").toString())
             val products =
