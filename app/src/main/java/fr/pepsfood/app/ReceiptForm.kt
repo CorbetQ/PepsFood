@@ -47,7 +47,11 @@ private suspend fun receiptImage(context: Context, uri: Uri): InputImage =
     }
 
 @Composable
-internal fun ReceiptForm(submit: (() -> JSONObject) -> Unit, report: (String) -> Unit) {
+internal fun ReceiptForm(
+    currency: String,
+    submit: (() -> JSONObject) -> Unit,
+    report: (String) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     OutlinedButton({ open = !open }) { Text(if (open) "Fermer le ticket" else "Ajouter un ticket") }
     if (!open) return
@@ -115,11 +119,11 @@ internal fun ReceiptForm(submit: (() -> JSONObject) -> Unit, report: (String) ->
     OutlinedTextField(
         lines,
         { lines = it },
-        label = { Text("Produit | quantité en pièces | montant (€)") },
+        label = { Text("Produit | quantité en pièces | montant ($currency)") },
     )
-    val other = field("Montant non alimentaire (€)", "0")
-    val discount = field("Remise globale (€)", "0")
-    OutlinedTextField(total, { total = it }, label = { Text("Total payé (€)") })
+    val other = field("Montant non alimentaire ($currency)", "0")
+    val discount = field("Remise globale ($currency)", "0")
+    OutlinedTextField(total, { total = it }, label = { Text("Total payé ($currency)") })
     Button({
         submit {
             val parsed =

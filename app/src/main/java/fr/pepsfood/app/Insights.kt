@@ -10,9 +10,12 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-private fun price(row: JSONObject, key: String) =
+private fun price(row: JSONObject, key: String, currency: String) =
     if (row.isNull(key)) "inconnu"
-    else NumberFormat.getCurrencyInstance(Locale.FRANCE).format(row.getLong(key) / 100.0)
+    else
+        NumberFormat.getCurrencyInstance(Locale.FRANCE)
+            .apply { this.currency = java.util.Currency.getInstance(currency) }
+            .format(row.getLong(key) / 100.0)
 
 @Composable
 internal fun FoodInsights(
@@ -23,6 +26,7 @@ internal fun FoodInsights(
 ) {
     val c = LocalContext.current
     val scope = rememberCoroutineScope()
+    val currency = book.optString("currency", "EUR")
     val domain = remember { LocalDomain(c) }
     val day = LocalDate.now(java.time.ZoneId.of(book.getString("zone")))
     var result by remember(book, recipe, mode) { mutableStateOf<JSONObject?>(null) }
@@ -89,13 +93,13 @@ internal fun FoodInsights(
                             "/" +
                             s.getInt("total") +
                             " articles · sous-total " +
-                            price(s, "subtotal")
+                            price(s, "subtotal", currency)
                     )
                     s.getJSONArray("rows").objects().forEach { i ->
                         Text(
                             i.getString("name") +
                                 " · " +
-                                price(i, "cents") +
+                                price(i, "cents", currency) +
                                 (if (i.isNull("date")) "" else " · " + i.getString("date"))
                         )
                     }
@@ -103,10 +107,15 @@ internal fun FoodInsights(
             }
         }
         "preview" -> {
+            val avoid = allergenPicker("Allergènes à éviter")
+            if (avoid.isNotEmpty())
+                Text(
+                    "Les produits sans étiquette relue sont exclus. Vérifiez les emballages et les contaminations croisées."
+                )
             val days = field("Dîners à proposer", "3")
             val minutes = field("Minutes disponibles", "30")
             val servings = field("Portions par dîner", "2")
-            val budget = field("Budget cumulé (€), facultatif")
+            val budget = field("Budget cumulé ($currency), facultatif")
             OutlinedButton({
                 runCatching {
                         val n = days.value.toInt()
@@ -117,6 +126,7 @@ internal fun FoodInsights(
                         read(
                             obj(
                                 "type" to "preview",
+                                "avoid" to JSONArray(avoid),
                                 "days" to
                                     JSONArray(
                                         (0 until n).map { day.plusDays(it.toLong()).toString() }
@@ -172,7 +182,7 @@ internal fun FoodInsights(
             result?.let { r ->
                 Text(
                     "Achats confirmés · " +
-                        price(r, "confirmedKnownCents") +
+                        price(r, "confirmedKnownCents", currency) +
                         " renseignés · " +
                         r.getInt("unknownPurchasePrices") +
                         " prix inconnu(s)"
@@ -180,7 +190,7 @@ internal fun FoodInsights(
                 Text("Repas maison · " + r.getInt("cooked"))
                 Text(
                     "Pertes estimées · " +
-                        price(r, "wasteKnownCents") +
+                        price(r, "wasteKnownCents", currency) +
                         " renseignés · " +
                         r.getInt("unknownWasteCosts") +
                         " coût(s) inconnu(s)"

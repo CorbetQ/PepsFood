@@ -78,7 +78,7 @@ internal fun field(label: String, initial: String = ""): MutableState<String> {
 }
 
 @Composable
-private fun choose(label: String, values: List<String>): Int {
+internal fun choose(label: String, values: List<String>): Int {
     var index by remember(values) { mutableIntStateOf(0) }
     var open by remember { mutableStateOf(false) }
     Box {
@@ -303,7 +303,8 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                                             else l.getString("expiry") + " " + l.getString("date"))
                                     )
                                 }
-                                StockForm(submit) { error = it }
+                                StockForm(b.optString("currency", "EUR"), submit) { error = it }
+                                ProductFacts(b, submit)
                                 if (lots.isNotEmpty()) {
                                     val lot =
                                         lots[
@@ -489,10 +490,15 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                                 row?.let {
                                     FoodPortability(id, it, store, submit) { msg -> error = msg }
                                 }
-                                ReceiptForm(submit) { error = it }
+                                ReceiptForm(b.optString("currency", "EUR"), submit) { error = it }
                                 FoodInsights(b, "report")
                                 val enabled = b.getBoolean("summary")
                                 val zone = field("Fuseau horaire", b.getString("zone"))
+                                val currencies =
+                                    (listOf(b.optString("currency", "EUR")) +
+                                            listOf("EUR", "CHF", "CAD", "USD"))
+                                        .distinct()
+                                val currency = currencies[choose("Devise du foyer", currencies)]
                                 OutlinedButton({
                                     submit {
                                         ZoneId.of(zone.value)
@@ -500,10 +506,11 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                                             "type" to "preferences",
                                             "summary" to enabled,
                                             "zone" to zone.value,
+                                            "currency" to currency,
                                         )
                                     }
                                 }) {
-                                    Text("Enregistrer le fuseau")
+                                    Text("Enregistrer les préférences")
                                 }
                                 if (id != "local")
                                     Row {
@@ -563,7 +570,11 @@ private fun unitChoice(): String {
 }
 
 @Composable
-private fun StockForm(submit: (() -> JSONObject) -> Unit, report: (String) -> Unit) {
+private fun StockForm(
+    currency: String,
+    submit: (() -> JSONObject) -> Unit,
+    report: (String) -> Unit,
+) {
     val c = LocalContext.current
     Text("Ajouter un lot", style = MaterialTheme.typography.titleLarge)
     val gtin = field("Code-barres (facultatif)")
@@ -600,7 +611,7 @@ private fun StockForm(submit: (() -> JSONObject) -> Unit, report: (String) -> Un
     val types = listOf("inconnue", "DLC", "DDM")
     val type = types[choose("Type de date", types)]
     val date = field("Date (AAAA-MM-JJ)")
-    val price = field("Prix du lot (€)")
+    val price = field("Prix du lot ($currency)")
     val shop = field("Magasin (facultatif)")
     Button({
         submit {
