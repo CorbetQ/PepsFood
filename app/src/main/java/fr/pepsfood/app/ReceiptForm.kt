@@ -59,6 +59,8 @@ internal fun ReceiptForm(
     val scope = rememberCoroutineScope()
     var store by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(LocalDate.now().toString()) }
+    var discount by remember { mutableStateOf("0") }
+    var vat by remember { mutableStateOf("") }
     var lines by remember { mutableStateOf("") }
     var total by remember { mutableStateOf("") }
     val launcher =
@@ -72,35 +74,13 @@ internal fun ReceiptForm(
                         recognizer
                             .process(image)
                             .addOnSuccessListener { result ->
-                                val raw =
-                                    result.text.lines().map { it.trim() }.filter { it.isNotBlank() }
-                                store = raw.firstOrNull().orEmpty()
-                                val price = Regex("""^(.+?)\s+(\d+[.,]\d{2})\s*€?$""")
-                                val values = raw.mapNotNull { price.matchEntire(it)?.groupValues }
-                                total =
-                                    values
-                                        .lastOrNull { it[1].contains("total", true) }
-                                        ?.get(2)
-                                        .orEmpty()
-                                lines =
-                                    values
-                                        .filterNot {
-                                            it[1].contains(
-                                                Regex(
-                                                    "total|tva|cb|remise",
-                                                    RegexOption.IGNORE_CASE,
-                                                )
-                                            )
-                                        }
-                                        .joinToString("\n") { it[1] + " | 1 | " + it[2] }
-                                Regex("""\b(\d{2})/(\d{2})/(\d{4})\b""").find(result.text)?.let {
-                                    date =
-                                        it.groupValues[3] +
-                                            "-" +
-                                            it.groupValues[2] +
-                                            "-" +
-                                            it.groupValues[1]
-                                }
+                                val draft = parseReceipt(result.text)
+                                store = draft.store
+                                date = draft.date.orEmpty()
+                                lines = draft.lines.joinToString("\n")
+                                total = draft.total
+                                discount = draft.discount
+                                vat = draft.vat
                             }
                             .addOnFailureListener {
                                 report("Lecture impossible. Saisissez les lignes du ticket.")
@@ -122,7 +102,8 @@ internal fun ReceiptForm(
         label = { Text("Produit | quantité en pièces | montant ($currency)") },
     )
     val other = field("Montant non alimentaire ($currency)", "0")
-    val discount = field("Remise globale ($currency)", "0")
+    OutlinedTextField(discount, { discount = it }, label = { Text("Remise globale ($currency)") })
+    OutlinedTextField(vat, { vat = it }, label = { Text("Dont TVA ($currency), si indiquée") })
     OutlinedTextField(total, { total = it }, label = { Text("Total payé ($currency)") })
     Button({
         submit {
@@ -162,15 +143,16 @@ internal fun ReceiptForm(
                     )
                     .joinToString("") { "%02x".format(it) }
             obj(
-                "type" to "receipt",
-                "fingerprint" to fingerprint,
-                "transaction" to store.trim() + " / " + ref.value.trim(),
-                "day" to date,
-                "total" to exact(total, 2),
-                "other" to exact(other.value, 2),
-                "discount" to exact(discount.value, 2),
-                "lines" to JSONArray(parsed),
-            )
+                    "type" to "receipt",
+                    "fingerprint" to fingerprint,
+                    "transaction" to store.trim() + " / " + ref.value.trim(),
+                    "day" to date,
+                    "total" to exact(total, 2),
+                    "other" to exact(other.value, 2),
+                    "discount" to exact(discount, 2),
+                    "lines" to JSONArray(parsed),
+                )
+                .apply { if (vat.isNotBlank()) put("vat", exact(vat, 2)) }
         }
     }) {
         Text("Confirmer le ticket corrigé")

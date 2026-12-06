@@ -2,14 +2,14 @@
 
 ## Android
 
-Android CLI officiel 1.1.17123800, JDK 21, SDK 35, Gradle 8.14.3 et Android Gradle Plugin 8.11.1. Les commandes `android build :app@debug` et `android build :app:testDebugUnitTest` réussissent. Les tests Robolectric API 33 vérifient la persistance Room après réouverture, l’isolation des comptes, la conservation de l’état de conflit et les trois calques de l’icône adaptative. Android Lint relève 0 erreur et 29 avertissements. Les ressources One UI sont disponibles en PNG 512 px, SVG et VectorDrawable.
+Android CLI officiel 1.1.17123800, JDK 21, SDK 35, Gradle 8.14.3 et Android Gradle Plugin 8.11.1. Les commandes `android build :app@debug` et `android build :app:testDebugUnitTest` réussissent. Un test de transcription de ticket couvre quantités, remises, TVA et absence de total. Les tests Robolectric API 33 vérifient la persistance Room après réouverture, l’isolation des comptes, la conservation de l’état de conflit et les trois calques de l’icône adaptative. Android Lint relève 0 erreur et 29 avertissements. Les ressources One UI sont disponibles en PNG 512 px, SVG et VectorDrawable.
 
 Le scénario instrumenté `LocalKitchenTest` ouvre la cuisine locale, ajoute un article et recrée l’activité pour vérifier sa persistance. Ce parcours a réussi sur émulateur dans la [CI Android CLI](https://github.com/CorbetQ/PepsFood/actions/runs/47629243862). La lecture d’un ticket papier, la caméra, le déclenchement différé des notifications et le rendu sur un lanceur Samsung physique restent à contrôler sur appareil.
 
 ## Plateforme et web
 
 - Baseline de la branche PepsID/Home avant les ajouts Food : typecheck, 38 tests, build web et scénario E2E historique passés.
-- TypeScript, Vitest partagé et serveur, build web et migrations Drizzle exécutés. Les tests Food couvrent FEFO, unités, DLC dépassée, DDM inconnue, doublon de ticket, remise, arrondi, annulation, restes, réservations, prix inconnu, transfert d’inventaire et seuil.
+- TypeScript, 55 tests Vitest partagés et serveur, build web et migrations Drizzle exécutés. Les tests Food couvrent FEFO, unités, DLC dépassée, DDM inconnue, doublon de ticket, remise, arrondi, annulation, restes, réservations, prix inconnu, transfert d’inventaire et seuil.
 - PostgreSQL 16 isolé : deux sessions d’un compte Goal, écritures concurrentes idempotentes, conflit de révision, isolation propriétaire et membre, acceptation, révocation, recette, génération de courses, validation du repas et résumé Suite.
 - Le test de projection Goal vérifie deux consommations du même événement, l’annulation du repas et le retrait du consentement. Le transfert confirmé d’un article ménager crée une seule fiche Home même après rejeu.
 - Fournisseur OIDC TLS local : PKCE S256, state, nonce, signature, audience Food, refus d’un jeton Home pour un flow Food, mapping stable de l’utilisateur, cookie HttpOnly et rejet du second échange.
