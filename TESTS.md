@@ -9,7 +9,7 @@ Le scénario instrumenté `LocalKitchenTest` ouvre la cuisine locale, ajoute un 
 ## Plateforme et web
 
 - Baseline de la branche PepsID/Home avant les ajouts Food : typecheck, 38 tests, build web et scénario E2E historique passés.
-- TypeScript, 55 tests Vitest partagés et serveur, build web et migrations Drizzle exécutés. Les tests Food couvrent FEFO, unités, DLC dépassée, DDM inconnue, doublon de ticket, remise, arrondi, annulation, restes, réservations, prix inconnu, transfert d’inventaire et seuil.
+- TypeScript, 56 tests Vitest partagés et serveur, build web et migrations Drizzle exécutés. Les tests Food couvrent FEFO, unités, DLC dépassée, DDM inconnue, doublon de ticket, remise, arrondi, annulation, restes, réservations, prix inconnu, transfert d’inventaire et seuil.
 - PostgreSQL 16 isolé : deux sessions d’un compte Goal, écritures concurrentes idempotentes, conflit de révision, isolation propriétaire et membre, acceptation, révocation, recette, génération de courses, validation du repas et résumé Suite.
 - Le test de projection Goal vérifie deux consommations du même événement, l’annulation du repas et le retrait du consentement. Le transfert confirmé d’un article ménager crée une seule fiche Home même après rejeu.
 - Fournisseur OIDC TLS local : PKCE S256, state, nonce, signature, audience Food, refus d’un jeton Home pour un flow Food, mapping stable de l’utilisateur, cookie HttpOnly et rejet du second échange.

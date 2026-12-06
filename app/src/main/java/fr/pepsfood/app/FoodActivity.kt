@@ -696,23 +696,29 @@ private fun Kitchen(b: JSONObject, today: LocalDate, submit: (() -> JSONObject) 
         key(recipe.getString("id")) { CookingMode(recipe) }
         FoodInsights(b, "match", recipe)
         FoodInsights(b, "preview", submit = submit)
+        if (b.getJSONArray("entries").objects().any { !it.isNull("prepDay") })
+            FoodInsights(b, "batch")
         val steps = recipe.getJSONArray("steps")
         for (i in 0 until steps.length()) Text("${i+1}. " + steps.getString(i))
         val date = field("Jour du repas", today.toString())
         val plannedPortions = field("Portions du repas", recipe.getInt("servings").toString())
         val slots = listOf("matin", "midi", "soir")
         val slot = slots[choose("Service", slots)]
+        val takeaway = choose("Lieu du repas", listOf("Sur place", "À emporter")) == 1
+        val prep = field("Jour de préparation groupée (facultatif, AAAA-MM-JJ)")
         Button({
             submit {
                 obj(
                     "type" to "plan",
                     "entry" to
                         obj(
-                            "recipe" to recipe.getString("id"),
-                            "day" to date.value,
-                            "slot" to slot,
-                            "servings" to plannedPortions.value.toInt(),
-                        ),
+                                "recipe" to recipe.getString("id"),
+                                "day" to date.value,
+                                "slot" to slot,
+                                "servings" to plannedPortions.value.toInt(),
+                                "takeaway" to takeaway,
+                            )
+                            .apply { if (prep.value.isNotBlank()) put("prepDay", prep.value) },
                 )
             }
         }) {
@@ -723,7 +729,13 @@ private fun Kitchen(b: JSONObject, today: LocalDate, submit: (() -> JSONObject) 
         val r = recipes.first { it.getString("id") == e.getString("recipe") }
         key(e.getString("id")) {
             Text(
-                e.getString("day") + " · " + r.getString("name"),
+                e.getString("day") +
+                    " · " +
+                    e.getString("slot") +
+                    " · " +
+                    r.getString("name") +
+                    (if (e.optBoolean("takeaway")) " · à emporter" else "") +
+                    (if (e.isNull("prepDay")) "" else " · préparation " + e.getString("prepDay")),
                 style = MaterialTheme.typography.titleMedium,
             )
             val actual = JSONArray()

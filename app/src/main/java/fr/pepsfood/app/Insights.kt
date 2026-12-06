@@ -95,6 +95,32 @@ internal fun FoodInsights(
                             " articles · sous-total " +
                             price(s, "subtotal", currency)
                     )
+                    key(s.getString("store")) {
+                        val travel =
+                            field(
+                                "Déplacement vers " +
+                                    s.getString("store") +
+                                    " ($currency), facultatif"
+                            )
+                        if (travel.value.isNotBlank()) {
+                            val cents = runCatching { exact(travel.value, 2) }.getOrNull()
+                            if (cents == null || cents < 0)
+                                Text("Indiquez un montant positif ou nul.")
+                            else if (
+                                s.isNull("subtotal") || s.getInt("covered") != s.getInt("total")
+                            )
+                                Text("Panier incomplet pour ce trajet.")
+                            else
+                                Text(
+                                    "Panier et déplacement · " +
+                                        price(
+                                            obj("amount" to s.getLong("subtotal") + cents),
+                                            "amount",
+                                            currency,
+                                        )
+                                )
+                        }
+                    }
                     s.getJSONArray("rows").objects().forEach { i ->
                         Text(
                             i.getString("name") +
@@ -106,31 +132,62 @@ internal fun FoodInsights(
                 }
             }
         }
+        "batch" -> {
+            val prep = field("Jour de préparation groupée", day.toString())
+            OutlinedButton({ read(obj("type" to "batch", "day" to prep.value)) }) {
+                Text("Ingrédients à préparer")
+            }
+            result?.let { r ->
+                val ingredients = r.getJSONArray("ingredients").objects()
+                if (ingredients.isEmpty()) Text("Aucun repas à préparer ce jour.")
+                for (i in ingredients) {
+                    val p =
+                        book.getJSONArray("products").objects().first {
+                            it.getString("id") == i.getString("product")
+                        }
+                    Text(
+                        p.getString("name") +
+                            " · " +
+                            quantity(i.getInt("quantity")) +
+                            " " +
+                            i.getString("unit")
+                    )
+                }
+            }
+        }
         "preview" -> {
             val avoid = allergenPicker("Allergènes à éviter")
             if (avoid.isNotEmpty())
                 Text(
                     "Les produits sans étiquette relue sont exclus. Vérifiez les emballages et les contaminations croisées."
                 )
-            val days = field("Dîners à proposer", "3")
+            val slots = listOf("soir", "midi", "matin")
+            val slot = slots[choose("Service proposé", slots)]
+            val weekdays = field("Jours à planifier (1 lundi à 7 dimanche)", "1,2,3,4,5,6,7")
+            val days = field("Nombre de jours au calendrier", "3")
             val minutes = field("Minutes disponibles", "30")
-            val servings = field("Portions par dîner", "2")
+            val servings = field("Portions par repas", "2")
             val budget = field("Budget cumulé ($currency), facultatif")
             OutlinedButton({
                 runCatching {
+                        val selected = weekdays.value.split(",").map { it.trim().toInt() }.toSet()
+                        require(selected.all { it in 1..7 })
                         val n = days.value.toInt()
                         require(n in 1..31)
                         val time = minutes.value.toInt()
                         val people = servings.value.toInt()
                         require(time in 1..1440 && people in 1..100)
+                        val dates =
+                            (0 until n)
+                                .map { day.plusDays(it.toLong()) }
+                                .filter { it.dayOfWeek.value in selected }
+                        require(dates.isNotEmpty())
                         read(
                             obj(
                                 "type" to "preview",
+                                "slot" to slot,
                                 "avoid" to JSONArray(avoid),
-                                "days" to
-                                    JSONArray(
-                                        (0 until n).map { day.plusDays(it.toLong()).toString() }
-                                    ),
+                                "days" to JSONArray(dates.map { it.toString() }),
                                 "minutes" to time,
                                 "servings" to people,
                                 "budget" to
@@ -160,7 +217,7 @@ internal fun FoodInsights(
                                     obj(
                                         "day" to e.getString("day"),
                                         "recipe" to e.getString("recipe"),
-                                        "slot" to "soir",
+                                        "slot" to e.getString("slot"),
                                         "servings" to e.getInt("servings"),
                                     ),
                             )
