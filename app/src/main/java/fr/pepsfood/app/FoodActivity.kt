@@ -517,7 +517,8 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                                         Text(
                                             if (
                                                 item.getInt("quantity") == 1000 &&
-                                                    item.getString("unit") == "pièce"
+                                                    item.getString("unit") == "pièce" &&
+                                                    item.getString("name").firstOrNull()?.isDigit() == true
                                             )
                                                 item.getString("name")
                                             else

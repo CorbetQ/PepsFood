@@ -445,10 +445,19 @@ class Journey:
 
     def catalogue(self, goal):
         before = list(self.book.actions)
-        if self.control([r"^Catalogue de recettes$"], False) is None:
-            self.button([r"^Recettes$"])
-        self.button([r"^Catalogue de recettes$"])
         search = self.page.get_by_role("searchbox", name="Nom ou ingrédient")
+        if goal == "annuler":
+            self.button([r"^Parcourir le catalogue$"])
+            if self.profile.input == "keyboard":
+                self.wait(
+                    lambda: search.is_visible()
+                    and search.evaluate("e => e === document.activeElement"),
+                    "Après l’abandon, le raccourci doit placer le focus sur la recherche.",
+                )
+        else:
+            if self.control([r"^Catalogue de recettes$"], False) is None:
+                self.button([r"^Recettes$"])
+            self.button([r"^Catalogue de recettes$"])
         category = self.page.get_by_role("combobox", name="Catégorie", exact=True)
         target_category = "Desserts"
         self.wait(

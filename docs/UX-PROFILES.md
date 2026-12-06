@@ -37,6 +37,20 @@ Les 50 profils ouvrent le catalogue depuis Recettes, appliquent une recherche et
 
 Le catalogue de test contient une crêpe et une galette à base de farine dans deux catégories ainsi qu’un dessert sans farine. Une seule fiche correspond aux deux critères « farine » et « Desserts ». L’agent contrôle les paramètres envoyés, le nombre de résultats et le titre choisi. Après confirmation, il vérifie les noms, les quantités, les unités et le nombre exact d’écritures dans le foyer, puis retrouve les articles dans l’écran Courses. La recherche SQL du serveur et la disponibilité du catalogue en production doivent être évaluées séparément.
 
+## Résultats du panel de 50 profils
+
+Le 6 décembre 2026, **50 profils sur 50 ont atteint leur objectif** sous Chromium 156.0.8078.79. Les 50 listes de courses contenaient exactement les ingrédients choisis avec les quantités et unités attendues. La sélection seule n’a déclenché aucune écriture. Le tableau compte les gestes et tabulations de la partie catalogue, y compris son accès depuis l’écran où se trouve le profil.
+
+| Intention préalable | Réussite | Gestes du catalogue | Tabulations avant correction du focus | Tabulations après correction |
+| --- | ---: | ---: | ---: | ---: |
+| Ajout d’un produit | 10/10 | 9 | 24 | 18 |
+| Proposition enregistrée | 10/10 | 8 | 9 | 9 |
+| Abandon, puis exploration d’une fiche | 10/10 | 11 | 19 avec Échap, 23 avec le bouton | 10 avec Échap, 14 avec le bouton |
+| Stock vide et recherche infructueuse | 10/10 | 12 | 21 | 15 |
+| Courses depuis l’accueil | 10/10 | 11 | 17 | 11 |
+
+**Six des dix profils au clavier dépassaient 18 tabulations avant correction. Tous restent désormais dans cette limite pour chaque séquence.** En arrivant dans Recettes par le clavier, le focus se place sur le catalogue. Après l’abandon d’un brouillon, une commande contextuelle ouvre le catalogue et place le focus dans la recherche. Les 50 parcours se terminent sans débordement horizontal et toutes les cibles activées au tactile atteignent le seuil contrôlé de 44 pixels CSS.
+
 ## Retour depuis une fiche au clavier
 
 Sur une fiche à trois ingrédients, revenir de la première case à la liste demandait 16 tabulations puis Entrée. Après ajustement de l’interface, Échap suffit et redonne le focus à la recette dans les résultats. Le bouton « Choisir une autre recette », placé après les ingrédients, est accessible en quatre tabulations puis Entrée depuis la même case. L’agent vérifie le retour de focus dans les deux parcours. Les distances indiquées correspondent à la navigation avant par Tab.
