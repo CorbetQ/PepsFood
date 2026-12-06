@@ -60,6 +60,16 @@ abstract class FoodDb : RoomDatabase() {
 
 class ApiError(val status: Int, message: String) : Exception(message)
 
+internal fun foodFailure(e: Exception): String =
+    when {
+        e is ApiError &&
+            (e.message?.startsWith("Route ") == true || e.message == "food_unavailable") ->
+            "Le service PepsFood est indisponible sur ce serveur. Vous pouvez continuer dans votre cuisine locale."
+        e is java.io.IOException ->
+            "Connexion au serveur impossible. Vérifiez le réseau ou utilisez votre cuisine locale."
+        else -> e.localizedMessage ?: "Le foyer est indisponible."
+    }
+
 class FoodStore private constructor(val context: Context) {
     companion object {
         @Volatile private var instance: FoodStore? = null
@@ -89,8 +99,19 @@ class FoodStore private constructor(val context: Context) {
     private val local = context.getSharedPreferences("guest", Context.MODE_PRIVATE)
     private val domain = LocalDomain(context)
 
+    fun hasSavedAccount() = vault.read() != null
+
+    fun returnToAccount(): String {
+        val id = requireNotNull(vault.read()).getString("id")
+        local.edit().remove("preferLocal").apply()
+        return id
+    }
+
     fun account() =
-        vault.read()?.getString("id") ?: if (local.getBoolean("active", false)) "local" else null
+        if (local.getBoolean("preferLocal", false)) "local"
+        else
+            vault.read()?.getString("id")
+                ?: if (local.getBoolean("active", false)) "local" else null
 
     suspend fun guest() =
         lock.withLock {
@@ -103,7 +124,7 @@ class FoodStore private constructor(val context: Context) {
                     )
                 dao.save(Snapshot("local", state.toString()))
             }
-            local.edit().putBoolean("active", true).apply()
+            local.edit().putBoolean("active", true).putBoolean("preferLocal", true).apply()
             "local"
         }
 
@@ -188,7 +209,7 @@ class FoodStore private constructor(val context: Context) {
     suspend fun logout() =
         withContext(Dispatchers.IO) {
             lock.withLock {
-                local.edit().putBoolean("active", false).apply()
+                local.edit().putBoolean("active", false).remove("preferLocal").apply()
                 val s = vault.read()
                 try {
                     if (s != null)

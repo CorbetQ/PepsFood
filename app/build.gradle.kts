@@ -18,8 +18,8 @@ android {
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "FOOD_API", "\"$foodApi\"")
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
     buildTypes { debug { applicationIdSuffix = ".debug"; manifestPlaceholders["appAuthRedirectScheme"]="fr.pepsfood.app.debug" } }
     testOptions.unitTests.isIncludeAndroidResources = true

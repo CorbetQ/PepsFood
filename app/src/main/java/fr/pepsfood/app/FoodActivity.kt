@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -35,19 +34,9 @@ class FoodActivity : ComponentActivity() {
                 when {
                     accent == "Système" && android.os.Build.VERSION.SDK_INT >= 31 ->
                         if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
-                    dark ->
-                        darkColorScheme(
-                            primary =
-                                if (accent == "Sauge") Color(0xFFB7CFAD) else Color(0xFFFFB59A)
-                        )
-                    else ->
-                        lightColorScheme(
-                            primary =
-                                if (accent == "Sauge") Color(0xFF456742) else Color(0xFF994729),
-                            background = Color(0xFFFFF8F3),
-                        )
+                    else -> kitchenColors(dark, accent == "Sauge")
                 }
-            MaterialTheme(colorScheme = colors) {
+            MaterialTheme(colorScheme = colors, typography = kitchenTypography) {
                 Surface(Modifier.fillMaxSize()) {
                     FoodApp(accent) { value ->
                         accent = value
@@ -116,7 +105,7 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                     error = ""
                     job()
                 } catch (e: Exception) {
-                    error = e.localizedMessage ?: "Connexion indisponible."
+                    error = foodFailure(e)
                 } finally {
                     busy = false
                 }
@@ -124,20 +113,38 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
     }
     val tabs = listOf("Accueil", "Stocks", "Recettes", "Courses", "Plus")
     var tab by remember { mutableStateOf("Accueil") }
+    val row =
+        key(account) {
+            account?.let { remember(it) { store.dao.watch(it) }.collectAsState(null).value }
+        }
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (account != null)
-                NavigationBar {
+            if (account != null && row != null)
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     tabs.forEachIndexed { i, t ->
                         NavigationBarItem(
                             tab == t,
                             { tab = t },
-                            icon = { Text(listOf("⌂", "▤", "♨", "☑", "•••")[i]) },
+                            icon = {
+                                Icon(
+                                    androidx.compose.ui.res.painterResource(
+                                        listOf(
+                                            R.drawable.kitchen_home,
+                                            R.drawable.kitchen_stock,
+                                            R.drawable.kitchen_recipe,
+                                            R.drawable.kitchen_shop,
+                                            R.drawable.kitchen_more,
+                                        )[i]
+                                    ),
+                                    null,
+                                )
+                            },
                             label = { Text(t, maxLines = 1) },
                         )
                     }
                 }
-        }
+        },
     ) { pad ->
         Column(
             Modifier.padding(pad)
@@ -145,16 +152,34 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                "PepsFood",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+            Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Image(
+                    androidx.compose.ui.res.painterResource(R.drawable.food_mono),
+                    null,
+                    Modifier.size(30.dp),
+                    colorFilter =
+                        androidx.compose.ui.graphics.ColorFilter.tint(
+                            MaterialTheme.colorScheme.primary
+                        ),
+                )
+                Text("PepsFood", style = MaterialTheme.typography.titleLarge)
+            }
+            if (error.isNotBlank())
+                Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                    Text(error, Modifier.fillMaxWidth().padding(12.dp))
+                }
             val id = account
             if (id == null) {
-                Text("Votre cuisine", style = MaterialTheme.typography.headlineLarge)
-                Text("Connectez-vous avec votre compte PepsID.")
+                KitchenHero(
+                    "Votre cuisine",
+                    "Retrouvez votre foyer avec PepsID ou commencez sur cet appareil.",
+                )
                 var supportsOidc by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) {
                     supportsOidc = runCatching { store.supportsOidc() }.getOrDefault(false)
@@ -185,17 +210,23 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                 }
             } else
                 key(id) {
-                    val row by remember(id) { store.dao.watch(id) }.collectAsState(null)
-                    val queue by remember(id) { store.dao.changes(id) }.collectAsState(emptyList())
-                    LaunchedEffect(id) {
+                    var loading by remember { mutableStateOf(true) }
+                    var syncMessage by remember { mutableStateOf("") }
+                    suspend fun refresh() {
+                        loading = true
+                        syncMessage = ""
                         try {
                             store.sync(id)
                         } catch (e: Exception) {
-                            error =
-                                "Synchronisation indisponible. Les données enregistrées restent accessibles."
-                            store.schedule(id)
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            syncMessage = foodFailure(e)
+                            if (e is java.io.IOException) store.schedule(id)
+                        } finally {
+                            loading = false
                         }
                     }
+                    val queue by remember(id) { store.dao.changes(id) }.collectAsState(emptyList())
+                    LaunchedEffect(id) { refresh() }
                     val b =
                         remember(row, queue) {
                             val preview =
@@ -210,7 +241,18 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                             "Cuisine locale · sur cet appareil",
                             style = MaterialTheme.typography.labelLarge,
                         )
-                    Text(tab, style = MaterialTheme.typography.headlineLarge)
+                    if (b != null && tab != "Accueil")
+                        Text(
+                            mapOf(
+                                "Stocks" to "Mon garde-manger",
+                                "Recettes" to "Mon carnet",
+                                "Courses" to "Mes courses",
+                                "Plus" to "Mon foyer",
+                            )[tab] ?: tab,
+                            style = MaterialTheme.typography.headlineLarge,
+                        )
+                    if (b != null && syncMessage.isNotEmpty()) Text(syncMessage)
+
                     var discard by remember { mutableStateOf(false) }
                     if (queue.isNotEmpty()) Text("${queue.size} modification(s) en attente")
                     queue
@@ -253,6 +295,27 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                             }
                         }
                     }
+                    if (b == null) {
+                        KitchenHero(
+                            "Ma cuisine",
+                            if (loading) "Ouverture de votre foyer…"
+                            else "Votre foyer connecté est indisponible.",
+                        )
+                        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        else {
+                            Text(syncMessage.ifBlank { "Le foyer n’a pas encore été chargé." })
+                            Button({ run { refresh() } }, enabled = !busy) { Text("Réessayer") }
+                            KitchenTile(
+                                "Ouvrir ma cuisine locale",
+                                "Les données locales sont séparées de votre foyer PepsID.",
+                            ) {
+                                run {
+                                    account = store.guest()
+                                    tab = "Accueil"
+                                }
+                            }
+                        }
+                    }
                     if (b != null) {
                         val lots =
                             b.getJSONArray("lots")
@@ -264,12 +327,42 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                         val today = LocalDate.now(ZoneId.of(b.getString("zone")))
                         when (tab) {
                             "Accueil" -> {
-                                Text("À surveiller", style = MaterialTheme.typography.titleLarge)
+
                                 val soon =
                                     lots.filter {
                                         !it.isNull("date") &&
                                             it.getString("date") <= today.plusDays(3).toString()
                                     }
+                                val date =
+                                    today.format(
+                                        java.time.format.DateTimeFormatter.ofPattern(
+                                            "EEEE d MMMM",
+                                            java.util.Locale.FRENCH,
+                                        )
+                                    )
+                                KitchenHero("Ma cuisine", date.replaceFirstChar { it.uppercase() })
+                                val items =
+                                    b.getJSONArray("items").objects().count {
+                                        !it.getBoolean("checked")
+                                    }
+                                KitchenTile(
+                                    "Mon garde-manger",
+                                    if (lots.isEmpty()) "Ajouter mon premier lot"
+                                    else "${lots.size} lots en stock",
+                                ) {
+                                    tab = "Stocks"
+                                }
+                                KitchenTile(
+                                    "Mes courses",
+                                    if (items == 0) "Préparer ma liste"
+                                    else "$items articles à prendre",
+                                ) {
+                                    tab = "Courses"
+                                }
+                                Text(
+                                    "Dates à surveiller",
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
                                 if (soon.isEmpty())
                                     Text("Aucun lot à échéance dans les trois jours.")
                                 soon.forEach {
@@ -282,10 +375,6 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                                     )
                                 }
                                 Text("${lots.count{it.isNull("date")}} lot(s) sans date renseignée")
-                                Text(
-                                    "${b.getJSONArray("items").objects().count{!it.getBoolean("checked")}} article(s) à prendre"
-                                )
-                                TextButton({ tab = "Stocks" }) { Text("Ouvrir mes stocks") }
                             }
                             "Stocks" -> {
                                 if (lots.isEmpty()) Text("Votre stock est vide.")
@@ -303,8 +392,13 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                                             else l.getString("expiry") + " " + l.getString("date"))
                                     )
                                 }
-                                StockForm(b.optString("currency", "EUR"), submit) { error = it }
-                                ProductFacts(b, submit)
+                                KitchenSection("Ajouter un lot", lots.isEmpty()) {
+                                    StockForm(b.optString("currency", "EUR"), submit) { error = it }
+                                }
+                                if (lots.isNotEmpty())
+                                    KitchenSection("Étiquettes des produits") {
+                                        ProductFacts(b, submit)
+                                    }
                                 if (lots.isNotEmpty()) {
                                     val lot =
                                         lots[
@@ -411,7 +505,7 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                                 }) {
                                     Text("Calculer les besoins du menu")
                                 }
-                                FoodInsights(b, "prices")
+                                KitchenSection("Prix par magasin") { FoodInsights(b, "prices") }
                             }
                             "Recettes" -> Kitchen(b, today, submit)
                             "Plus" -> {
@@ -542,8 +636,17 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                         }
                     }
                     if (tab == "Plus" || b == null) {
-                        if (id != "local")
-                            OutlinedButton({ run { store.sync(id) } }) { Text("Synchroniser") }
+                        if (id == "local" && store.hasSavedAccount())
+                            OutlinedButton({
+                                run {
+                                    account = store.returnToAccount()
+                                    tab = "Accueil"
+                                }
+                            }) {
+                                Text("Retrouver mon foyer PepsID")
+                            }
+                        if (id != "local" && b != null)
+                            OutlinedButton({ run { refresh() } }) { Text("Synchroniser") }
                         TextButton({
                             run {
                                 try {
@@ -576,7 +679,6 @@ private fun StockForm(
     report: (String) -> Unit,
 ) {
     val c = LocalContext.current
-    Text("Ajouter un lot", style = MaterialTheme.typography.titleLarge)
     val gtin = field("Code-barres (facultatif)")
     OutlinedButton({
         GmsBarcodeScanning.getClient(c)
@@ -641,56 +743,57 @@ private fun Kitchen(b: JSONObject, today: LocalDate, submit: (() -> JSONObject) 
     val products = b.getJSONArray("products").objects()
     val recipes = b.getJSONArray("recipes").objects()
     if (products.isEmpty()) Text("Ajoutez un produit pour composer votre première recette.")
-    else {
-        val title = field("Nom de la recette")
-        val portions = field("Portions", "1")
-        val p = products[choose("Ingrédient", products.map { it.getString("name") })]
-        val qty = field("Quantité pour la recette", "1")
-        val unit = unitChoice()
-        var ingredients by remember { mutableStateOf(listOf<JSONObject>()) }
-        var invalid by remember { mutableStateOf(false) }
-        OutlinedButton({
-            runCatching {
-                    obj(
-                        "product" to p.getString("id"),
-                        "quantity" to exact(qty.value, 3),
-                        "unit" to unit,
-                    )
-                }
-                .onSuccess {
-                    ingredients = ingredients + it
-                    invalid = false
-                }
-                .onFailure { invalid = true }
-        }) {
-            Text("Ajouter cet ingrédient")
+    else
+        KitchenSection("Écrire une recette", recipes.isEmpty()) {
+            val title = field("Nom de la recette")
+            val portions = field("Portions", "1")
+            val p = products[choose("Ingrédient", products.map { it.getString("name") })]
+            val qty = field("Quantité pour la recette", "1")
+            val unit = unitChoice()
+            var ingredients by remember { mutableStateOf(listOf<JSONObject>()) }
+            var invalid by remember { mutableStateOf(false) }
+            OutlinedButton({
+                runCatching {
+                        obj(
+                            "product" to p.getString("id"),
+                            "quantity" to exact(qty.value, 3),
+                            "unit" to unit,
+                        )
+                    }
+                    .onSuccess {
+                        ingredients = ingredients + it
+                        invalid = false
+                    }
+                    .onFailure { invalid = true }
+            }) {
+                Text("Ajouter cet ingrédient")
+            }
+            if (invalid) Text("Vérifiez la quantité.")
+            Text("${ingredients.size} ingrédient(s) ajouté(s)")
+            val steps = field("Étapes, une par ligne")
+            val time = field("Durée (min)", "15")
+            Button(
+                {
+                    submit {
+                        obj(
+                            "type" to "recipe",
+                            "recipe" to
+                                obj(
+                                    "name" to title.value,
+                                    "servings" to portions.value.toInt(),
+                                    "ingredients" to JSONArray(ingredients),
+                                    "steps" to
+                                        JSONArray(steps.value.lines().filter { it.isNotBlank() }),
+                                    "minutes" to time.value.toInt(),
+                                ),
+                        )
+                    }
+                },
+                enabled = ingredients.isNotEmpty(),
+            ) {
+                Text("Enregistrer la recette")
+            }
         }
-        if (invalid) Text("Vérifiez la quantité.")
-        Text("${ingredients.size} ingrédient(s) ajouté(s)")
-        val steps = field("Étapes, une par ligne")
-        val time = field("Durée (min)", "15")
-        Button(
-            {
-                submit {
-                    obj(
-                        "type" to "recipe",
-                        "recipe" to
-                            obj(
-                                "name" to title.value,
-                                "servings" to portions.value.toInt(),
-                                "ingredients" to JSONArray(ingredients),
-                                "steps" to
-                                    JSONArray(steps.value.lines().filter { it.isNotBlank() }),
-                                "minutes" to time.value.toInt(),
-                            ),
-                    )
-                }
-            },
-            enabled = ingredients.isNotEmpty(),
-        ) {
-            Text("Enregistrer la recette")
-        }
-    }
     if (recipes.isNotEmpty()) {
         val recipe = recipes[choose("Recette", recipes.map { it.getString("name") })]
         key(recipe.getString("id")) { CookingMode(recipe) }
