@@ -32,3 +32,9 @@ Room persiste l’état et la file de commandes séparément pour chaque compte.
 - [Serveur, web, guide local, confidentialité et ADR](https://github.com/CorbetQ/pepsgoal-platform/blob/feature/pepsfood/docs/FOOD.md)
 
 Les dates de péremption, les prix et les allergènes ne sont jamais déduits d’une photo du produit. Le scan emploie le lecteur Google sur appareil compatible. L’OCR ML Kit est local et chaque ticket doit être corrigé puis confirmé. Les recherches catalogue sont attribuées à Open Food Facts (ODbL).
+
+## Version 0.3.0
+
+Dans **Stocks**, saisissez le nom du produit puis vérifiez la quantité et la catégorie proposée. Le scan, le prix et les dates figurent dans **Détails facultatifs**. Dans **Recettes**, décrivez votre envie et touchez **Proposer une recette**. Relisez le brouillon avant de l’enregistrer. L’assistant fonctionne sur l’appareil, y compris dans la cuisine locale en mode avion.
+
+Le [rapport de l’agent utilisateur](docs/UX-PROFILES.md) décrit les profils synthétiques, les résultats et la commande pour rejouer l’évaluation.

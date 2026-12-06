@@ -377,8 +377,51 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                                 Text("${lots.count{it.isNull("date")}} lot(s) sans date renseignée")
                             }
                             "Stocks" -> {
+                                KitchenSection("Ajouter un produit", lots.isEmpty()) {
+                                    key(b.getJSONArray("lots").length()) {
+                                        StockForm(b, submit) { error = it }
+                                    }
+                                }
                                 if (lots.isEmpty()) Text("Votre stock est vide.")
-                                lots.forEach { l ->
+                                val filter =
+                                    if (lots.isNotEmpty()) field("Chercher dans mon stock").value
+                                    else ""
+                                val hits =
+                                    if (filter.isNotBlank())
+                                        rememberSearch(b, filter)
+                                            ?.optJSONArray("matches")
+                                            ?.objects()
+                                            ?.map { it.optString("id") } ?: emptyList()
+                                    else emptyList()
+                                val inferred = inventoryCategories(b)
+                                fun group(l: JSONObject) =
+                                    l.optString("category").ifBlank {
+                                        inferred.optString(l.getString("product"), "Autre")
+                                    }
+                                var categoryFilter by remember { mutableStateOf("") }
+                                val groups = lots.map(::group).distinct().sorted()
+                                if (groups.isNotEmpty())
+                                    selection(
+                                        "Filtrer par catégorie",
+                                        listOf("Toutes les catégories") + groups,
+                                        categoryFilter.ifBlank { "Toutes les catégories" },
+                                    ) {
+                                        categoryFilter = if (it in groups) it else ""
+                                    }
+                                val visible =
+                                    lots.filter {
+                                        (categoryFilter.isBlank() || group(it) == categoryFilter) &&
+                                            (filter.isBlank() ||
+                                                it.getString("name").contains(filter, true) ||
+                                                group(it).contains(filter, true) ||
+                                                it.getString("product") in hits)
+                                    }
+                                if (
+                                    (filter.isNotBlank() || categoryFilter.isNotBlank()) &&
+                                        visible.isEmpty()
+                                )
+                                    Text("Aucun produit trouvé.")
+                                visible.forEach { l ->
                                     Text(
                                         l.getString("name") +
                                             " · " +
@@ -388,12 +431,11 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                                             " · " +
                                             l.getString("location") +
                                             " · " +
+                                            group(l) +
+                                            " · " +
                                             (if (l.isNull("date")) "Date inconnue"
                                             else l.getString("expiry") + " " + l.getString("date"))
                                     )
-                                }
-                                KitchenSection("Ajouter un lot", lots.isEmpty()) {
-                                    StockForm(b.optString("currency", "EUR"), submit) { error = it }
                                 }
                                 if (lots.isNotEmpty())
                                     KitchenSection("Étiquettes des produits") {
@@ -674,67 +716,134 @@ private fun unitChoice(): String {
 
 @Composable
 private fun StockForm(
-    currency: String,
+    book: JSONObject,
     submit: (() -> JSONObject) -> Unit,
     report: (String) -> Unit,
 ) {
     val c = LocalContext.current
-    val gtin = field("Code-barres (facultatif)")
-    OutlinedButton({
-        GmsBarcodeScanning.getClient(c)
-            .startScan()
-            .addOnSuccessListener { gtin.value = it.rawValue.orEmpty() }
-            .addOnFailureListener { report("Scanner indisponible. Saisissez le code-barres.") }
-    }) {
-        Text("Scanner le code-barres")
-    }
-    val name = field("Produit")
     val scope = rememberCoroutineScope()
-    OutlinedButton(
-        {
-            scope.launch {
-                try {
-                    val p = FoodStore.get(c).lookup(gtin.value)
-                    if (!p.isNull("name")) name.value = p.getString("name")
-                    else report("Produit inconnu. Saisissez son nom.")
-                } catch (e: Exception) {
-                    report(e.message ?: "Catalogue indisponible.")
+    val name = field("Produit")
+    val result = rememberSearch(book, name.value)
+    val suggested = result?.optString("category", "Autre") ?: "Autre"
+    var category by remember { mutableStateOf("") }
+    var brand by remember { mutableStateOf("") }
+    var gtin by remember { mutableStateOf("") }
+    var selectedName by remember { mutableStateOf("") }
+    val picked = name.value == selectedName
+    if (!picked && name.value.length >= 2)
+        result?.optJSONArray("matches")?.objects()?.take(4)?.forEach { p ->
+            TextButton({
+                name.value = p.getString("name")
+                selectedName = name.value
+                gtin = if (p.isNull("gtin")) "" else p.getString("gtin")
+                brand = if (p.isNull("brand")) "" else p.getString("brand")
+                category = p.getString("category")
+            }) {
+                Text(
+                    p.getString("name") +
+                        (if (p.isNull("brand")) "" else " · " + p.getString("brand"))
+                )
+            }
+        }
+    val qty = field("Quantité", "1")
+    val unit = unitChoice()
+    val auto = "Automatique · " + suggested
+    val choices =
+        result?.optJSONArray("categories")?.let { arr ->
+            (0 until arr.length()).map { arr.getString(it) }
+        } ?: emptyList()
+    selection("Catégorie", listOf(auto) + choices, category.ifEmpty { auto }) {
+        category = if (it == auto) "" else it
+    }
+    var loc by remember { mutableStateOf("Frigo") }
+    var date by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf("inconnue") }
+    var price by remember { mutableStateOf("") }
+    var shop by remember { mutableStateOf("") }
+    KitchenSection("Détails facultatifs") {
+        OutlinedTextField(loc, { loc = it }, label = { Text("Espace") })
+        selection("Type de date", listOf("inconnue", "DLC", "DDM"), type) { type = it }
+        OutlinedTextField(date, { date = it }, label = { Text("Date (AAAA-MM-JJ)") })
+        OutlinedTextField(
+            price,
+            { price = it },
+            label = { Text("Prix du lot (" + book.optString("currency", "EUR") + ")") },
+        )
+        OutlinedTextField(shop, { shop = it }, label = { Text("Magasin") })
+        OutlinedTextField(
+            gtin,
+            {
+                gtin = it
+                selectedName = name.value
+            },
+            label = { Text("Code-barres") },
+        )
+        OutlinedButton({
+            GmsBarcodeScanning.getClient(c)
+                .startScan()
+                .addOnSuccessListener {
+                    gtin = it.rawValue.orEmpty()
+                    selectedName = name.value
                 }
+                .addOnFailureListener { report("Scanner indisponible. Saisissez le code-barres.") }
+        }) {
+            Text("Scanner le code-barres")
+        }
+        OutlinedButton(
+            {
+                scope.launch {
+                    try {
+                        val p = FoodStore.get(c).lookup(gtin)
+                        if (!p.isNull("name")) {
+                            name.value = p.getString("name")
+                            selectedName = name.value
+                            brand = if (p.isNull("brand")) "" else p.getString("brand")
+                            category = ""
+                        } else report("Produit inconnu. Saisissez son nom.")
+                    } catch (e: Exception) {
+                        report(foodFailure(e))
+                    }
+                }
+            },
+            enabled = gtin.isNotBlank() && FoodStore.get(c).account() != "local",
+        ) {
+            Text("Rechercher dans Open Food Facts")
+        }
+        Text("Open Food Facts · ODbL", style = MaterialTheme.typography.bodySmall)
+    }
+    Button(
+        {
+            submit {
+                obj(
+                    "type" to "purchase",
+                    "line" to
+                        obj(
+                                "name" to name.value,
+                                "gtin" to
+                                    gtin.takeIf {
+                                        (picked || selectedName.isBlank()) && it.isNotBlank()
+                                    },
+                                "unit" to unit,
+                                "quantity" to exact(qty.value, 3),
+                                "location" to loc,
+                                "expiry" to type,
+                                "date" to date.ifBlank { null },
+                                "price" to price.takeIf { it.isNotBlank() }?.let { exact(it, 2) },
+                            )
+                            .apply {
+                                put("category", category.ifBlank { suggested })
+                                if (picked && brand.isNotBlank()) put("brand", brand)
+                                if (shop.isNotBlank()) put("store", shop)
+                            },
+                )
             }
         },
-        enabled = gtin.value.isNotBlank() && FoodStore.get(c).account() != "local",
+        enabled =
+            name.value.isNotBlank() &&
+                (result != null || category.isNotBlank()) &&
+                runCatching { exact(qty.value, 3) > 0 }.getOrDefault(false),
     ) {
-        Text("Rechercher dans Open Food Facts")
-    }
-    Text("Open Food Facts · ODbL", style = MaterialTheme.typography.bodySmall)
-    val loc = field("Espace", "Frigo")
-    val qty = field("Quantité initiale", "1")
-    val unit = unitChoice()
-    val types = listOf("inconnue", "DLC", "DDM")
-    val type = types[choose("Type de date", types)]
-    val date = field("Date (AAAA-MM-JJ)")
-    val price = field("Prix du lot ($currency)")
-    val shop = field("Magasin (facultatif)")
-    Button({
-        submit {
-            obj(
-                "type" to "purchase",
-                "line" to
-                    obj(
-                            "name" to name.value,
-                            "gtin" to gtin.value.ifBlank { null },
-                            "unit" to unit,
-                            "quantity" to exact(qty.value, 3),
-                            "location" to loc.value,
-                            "expiry" to type,
-                            "date" to date.value.ifBlank { null },
-                            "price" to price.value.takeIf { it.isNotBlank() }?.let { exact(it, 2) },
-                        )
-                        .apply { if (shop.value.isNotBlank()) put("store", shop.value) },
-            )
-        }
-    }) {
-        Text("Confirmer l’achat")
+        Text("Ajouter au stock")
     }
 }
 
@@ -742,9 +851,9 @@ private fun StockForm(
 private fun Kitchen(b: JSONObject, today: LocalDate, submit: (() -> JSONObject) -> Unit) {
     val products = b.getJSONArray("products").objects()
     val recipes = b.getJSONArray("recipes").objects()
-    if (products.isEmpty()) Text("Ajoutez un produit pour composer votre première recette.")
-    else
-        KitchenSection("Écrire une recette", recipes.isEmpty()) {
+    RecipeAssistant(b, today, submit)
+    if (products.isNotEmpty())
+        KitchenSection("Écrire une recette") {
             val title = field("Nom de la recette")
             val portions = field("Portions", "1")
             val p = products[choose("Ingrédient", products.map { it.getString("name") })]
