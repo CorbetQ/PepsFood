@@ -220,6 +220,9 @@ class FoodStore private constructor(val context: Context) {
             }
         }
 
+    suspend fun catalog(id: String, suffix: String) =
+        withContext(Dispatchers.IO) { lock.withLock { call(id, "/v1/food/recipes" + suffix) } }
+
     suspend fun households(id: String) =
         withContext(Dispatchers.IO) {
             lock.withLock { call(id, "/v1/food/households").getJSONArray("items").objects() }
@@ -237,42 +240,56 @@ class FoodStore private constructor(val context: Context) {
 
     suspend fun stage(id: String, action: JSONObject) =
         lock.withLock {
-            check(account() == id)
-            val snapshot =
-                JSONObject(dao.snapshot(id)?.body ?: error("Synchronisez d’abord votre foyer."))
-            if (id == "local") {
-                val book = domain.apply(snapshot.getJSONObject("book"), action)
-                snapshot
-                    .put("book", book.getJSONObject("book"))
-                    .put("version", snapshot.getInt("version") + 1)
-                dao.save(Snapshot(id, snapshot.toString()))
-                return@withLock
+            stageLocked(id, action)
+            if (id != "local") schedule(id)
+        }
+
+    suspend fun stageShopping(id: String, household: String, items: List<JSONObject>) =
+        lock.withLock {
+            db.withTransaction {
+                val current = dao.snapshot(id)?.let { JSONObject(it.body).getString("id") }
+                check(current == household) { "Le foyer a changé. Rouvrez le catalogue." }
+                for (item in items) stageLocked(id, obj("type" to "item", "item" to item))
             }
-            val queue = dao.queue(id)
-            check(queue.none { it.error.isNotEmpty() }) {
-                "Une modification requiert une vérification."
-            }
-            val prior =
-                queue.lastOrNull()?.preview?.takeIf { it.isNotBlank() }?.let { JSONObject(it) }
-                    ?: snapshot.getJSONObject("book")
-            val projected = domain.apply(prior, action)
-            val request =
-                obj(
-                    "allocated" to projected.getJSONArray("allocated"),
-                    "opId" to UUID.randomUUID().toString(),
-                    "version" to snapshot.getInt("version") + queue.size,
-                    "action" to action,
-                )
-            dao.add(
-                Pending(
-                    account = id,
-                    household = snapshot.getString("id"),
-                    request = request.toString(),
-                    preview = projected.getJSONObject("book").toString(),
-                )
-            )
             schedule(id)
         }
+
+    private suspend fun stageLocked(id: String, action: JSONObject) {
+        check(account() == id)
+        val snapshot =
+            JSONObject(dao.snapshot(id)?.body ?: error("Synchronisez d’abord votre foyer."))
+        if (id == "local") {
+            val book = domain.apply(snapshot.getJSONObject("book"), action)
+            snapshot
+                .put("book", book.getJSONObject("book"))
+                .put("version", snapshot.getInt("version") + 1)
+            dao.save(Snapshot(id, snapshot.toString()))
+            return
+        }
+        val queue = dao.queue(id)
+        check(queue.none { it.error.isNotEmpty() }) {
+            "Une modification requiert une vérification."
+        }
+        val prior =
+            queue.lastOrNull()?.preview?.takeIf { it.isNotBlank() }?.let { JSONObject(it) }
+                ?: snapshot.getJSONObject("book")
+        val projected = domain.apply(prior, action)
+        val request =
+            obj(
+                "allocated" to projected.getJSONArray("allocated"),
+                "opId" to UUID.randomUUID().toString(),
+                "version" to snapshot.getInt("version") + queue.size,
+                "action" to action,
+            )
+        dao.add(
+            Pending(
+                account = id,
+                household = snapshot.getString("id"),
+                request = request.toString(),
+                preview = projected.getJSONObject("book").toString(),
+            )
+        )
+    }
 
     suspend fun sync(id: String) =
         withContext(Dispatchers.IO) {

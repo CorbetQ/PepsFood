@@ -549,7 +549,16 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                                 }
                                 KitchenSection("Prix par magasin") { FoodInsights(b, "prices") }
                             }
-                            "Recettes" -> Kitchen(b, today, submit)
+                            "Recettes" -> {
+                                RecipeCatalog(
+                                    id,
+                                    row?.let { JSONObject(it.body).getString("id") }.orEmpty(),
+                                    store,
+                                ) {
+                                    tab = "Courses"
+                                }
+                                Kitchen(b, today, submit)
+                            }
                             "Plus" -> {
                                 Text("Couleur d’accent · " + accent)
                                 Row {
