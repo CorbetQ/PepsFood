@@ -45,3 +45,9 @@ jobs:
             adb shell svc wifi disable
             adb shell svc data disable
             android --no-metrics build :app:connectedDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rapport-tests-android
+          path: app/build/reports/androidTests/connected/
+          if-no-files-found: ignore

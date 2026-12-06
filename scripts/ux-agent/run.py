@@ -3,8 +3,10 @@
 
 import argparse
 import hashlib
+from collections import Counter
 from datetime import datetime, timezone
 from urllib.request import build_opener, ProxyHandler
+from urllib.error import HTTPError
 from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
@@ -13,7 +15,10 @@ import subprocess
 import sys
 import time
 import unicodedata
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
+
+import catalog_fixture as catalog
+from personas import profiles as generate_profiles
 
 from playwright.sync_api import Error as BrowserError, sync_playwright
 
@@ -104,8 +109,54 @@ CONTEXTS = [
         familiar=True,
         reduce_motion=True,
     ),
+    Context(
+        "telephone-paysage",
+        740,
+        360,
+        "touch",
+        "Téléphone tenu en paysage, recherche d’un fruit au pluriel.",
+        "bananes",
+        "Banane",
+        "Fruits",
+        familiar=True,
+    ),
+    Context(
+        "clavier-agrandi",
+        800,
+        640,
+        "keyboard",
+        "Navigation par tabulation sur bureau compact, texte à 125 %.",
+        "poivron",
+        "Poivron",
+        "Légumes",
+        text_scale=1.25,
+        reduce_motion=True,
+    ),
+    Context(
+        "petit-ordinateur",
+        960,
+        600,
+        "mouse",
+        "Petit écran de cuisine, recherche par synonyme.",
+        "laitue",
+        "Salade verte",
+        "Légumes",
+    ),
+    Context(
+        "tablette-soir",
+        768,
+        1024,
+        "touch",
+        "Planification du repas sur tablette en mode sombre, gros caractères.",
+        "fraises",
+        "Fraise",
+        "Fruits",
+        dark=True,
+        text_scale=1.25,
+        wish="soupe",
+    ),
 ]
-GOALS = ("produit", "recette", "annuler", "stock-vide")
+GOALS = ("produit", "recette", "annuler", "stock-vide", "catalogue")
 LIMITS = {"produit": 7, "recette": 7, "annuler": 6, "stock-vide": 3}
 HOUSE = "/v1/food/households/2c468ba2-7604-4bd3-8571-d18c04a07de1"
 
@@ -126,6 +177,7 @@ class Book:
     def __init__(self, process, stock):
         self.process = process
         self.actions = []
+        self.catalog_queries = []
         self.version = 0
         self.value = self.reduce(None)
         if stock:
@@ -173,6 +225,13 @@ class Book:
                 "ai": False,
                 "sso": {"web": False},
             }
+        elif path.startswith("/v1/food/recipes") and req.method == "GET":
+            data = catalog.response(path, url.query, norm)
+            if path == "/v1/food/recipes":
+                self.catalog_queries.append(url.query)
+            if data is None:
+                route.fulfill(status=404, json={"message": "Recette introuvable."})
+                return
         elif path == "/v1/food/households":
             data = {
                 "items": [
@@ -222,9 +281,14 @@ class Journey:
             self.page.keyboard.press("Tab")
         raise Blocked("Contrôle inaccessible par la touche Tab.")
 
-    def click(self, el, step):
+    def click(self, el, step, checkbox=False):
         self.focus(el)
-        rect = el.bounding_box()
+        hit = (
+            el.locator("..")
+            if checkbox and el.evaluate("e => e.parentElement.tagName === 'LABEL'")
+            else el
+        )
+        rect = hit.bounding_box()
         if (
             self.profile.input == "touch"
             and rect
@@ -233,11 +297,11 @@ class Journey:
             self.friction.append(f"{step} : cible tactile de moins de 44 pixels CSS")
         self.trace.append({"action": "activer", "cible": step})
         if self.profile.input == "keyboard":
-            self.page.keyboard.press("Enter")
+            self.page.keyboard.press("Space" if checkbox else "Enter")
         elif self.profile.input == "touch":
-            el.tap()
+            hit.tap()
         else:
-            el.click()
+            hit.click()
 
     def control(self, patterns, required=True):
         # Nom accessible pour les boutons, texte de résumé pour les blocs dépliables.
@@ -379,6 +443,112 @@ class Journey:
                 "heading", name=re.compile("stocks|garde-manger", re.I)
             ).first.wait_for()
 
+    def catalogue(self, goal):
+        before = list(self.book.actions)
+        if self.control([r"^Catalogue de recettes$"], False) is None:
+            self.button([r"^Recettes$"])
+        self.button([r"^Catalogue de recettes$"])
+        search = self.page.get_by_role("searchbox", name="Nom ou ingrédient")
+        category = self.page.get_by_role("combobox", name="Catégorie", exact=True)
+        target_category = "Desserts"
+        self.wait(
+            lambda: target_category in category.locator("option").all_text_contents(),
+            "Catégories indisponibles.",
+        )
+        if goal == "stock-vide":
+            self.type(search, "zzzzzz")
+            self.button([r"^Rechercher$"])
+            self.page.get_by_text(re.compile("^Aucune recette trouvée")).wait_for()
+        term = "crepes" if goal == "recette" else "farine"
+        self.type(search, term)
+        self.focus(category)
+        self.trace.append({"action": "sélectionner", "catégorie": target_category})
+        if self.profile.input == "keyboard":
+            self.page.keyboard.press("Home")
+            self.page.keyboard.press("d")
+        else:
+            category.select_option(label=target_category)
+        self.button([r"^Rechercher$"])
+        self.wait(
+            lambda: self.book.catalog_queries
+            and parse_qs(self.book.catalog_queries[-1]).get("category")
+            == [target_category]
+            and parse_qs(self.book.catalog_queries[-1]).get("q") == [term],
+            "La recherche et la catégorie n’ont pas été transmises ensemble.",
+        )
+        self.wait(
+            lambda: self.page.get_by_text("Recettes 1 à 1", exact=True).is_visible(),
+            "Résultat filtré introuvable.",
+        )
+        title = ["^" + re.escape(catalog.TITLE) + "$"]
+        self.button(title)
+        boxes = [
+            self.page.get_by_role("checkbox", name=line, exact=True)
+            for line in catalog.INGREDIENTS
+        ]
+        boxes[0].wait_for()
+        if goal == "annuler":
+            self.click(boxes[0], catalog.INGREDIENTS[0], checkbox=True)
+            if self.profile.name == "clavier-bureau":
+                self.trace.append({"action": "raccourci", "touche": "Échap"})
+                self.page.keyboard.press("Escape")
+            else:
+                self.button([r"^Choisir une autre recette$"])
+            if self.profile.input == "keyboard":
+                self.wait(
+                    lambda: self.control(title, False) is not None
+                    and self.control(title).evaluate(
+                        "e => e === document.activeElement"
+                    ),
+                    "Le retour ne redonne pas le focus au titre choisi.",
+                )
+            self.button(title)
+            boxes[0].wait_for()
+        if not all(box.is_checked() for box in boxes):
+            raise Blocked("La fiche ne propose pas tous les ingrédients au départ.")
+        if goal in ("catalogue", "stock-vide"):
+            self.button([r"^Tout désélectionner$"])
+            if self.control([r"^Ajouter à ma liste de courses$"]).is_enabled():
+                raise Blocked("Une liste vide peut être envoyée.")
+            selected = [0] if goal == "stock-vide" else [0, 2]
+            toggles = selected
+        else:
+            selected = [0, 1]
+            toggles = [2]
+        for i in toggles:
+            self.click(boxes[i], catalog.INGREDIENTS[i], checkbox=True)
+        if self.book.actions != before:
+            raise Blocked("L’exploration a modifié le foyer avant confirmation.")
+        self.button([r"^Ajouter à ma liste de courses$"])
+        self.wait(
+            lambda: self.control([r"^Voir ma liste de courses$"], False) is not None,
+            "Aucune confirmation d’ajout.",
+        )
+        self.button([r"^Voir ma liste de courses$"])
+        self.page.get_by_role(
+            "heading", name=re.compile("courses", re.I)
+        ).first.wait_for()
+        expected = [catalog.EXPECTED[i] for i in selected]
+        items = self.book.value["items"]
+        actual = [
+            (i["name"], i["quantity"], i["unit"])
+            for i in items
+            if i["list"] == "Courses"
+        ]
+        if Counter(actual) != Counter(expected) or self.book.actions[len(before) :] != [
+            "item"
+        ] * len(expected):
+            raise Blocked("Les courses enregistrées diffèrent de la sélection.")
+        screen = norm(self.page.locator("main").inner_text())
+        if any(norm(name) not in screen for name, _, _ in expected):
+            raise Blocked("Un ingrédient enregistré manque sur l’écran Courses.")
+        self.facts.update(
+            recherche=term,
+            catégorie_catalogue=target_category,
+            recette_catalogue=catalog.TITLE,
+            courses=expected,
+        )
+
     def wait(self, test, complaint):
         until = time.monotonic() + 2
         while not test():
@@ -392,7 +562,7 @@ class Journey:
             self.product()
         elif goal == "stock-vide":
             self.empty_stock()
-        else:
+        elif goal != "catalogue":
             self.recipe(goal == "annuler")
 
     def snapshot(self):
@@ -403,7 +573,7 @@ class Journey:
         )
 
 
-def profile_run(browser, context, goal, web_url, engine):
+def profile_run(browser, context, goal, persona, web_url, engine):
     profile_name = f"{goal}/{context.name}"
     ctx = browser.new_context(
         viewport={"width": context.width, "height": context.height},
@@ -433,6 +603,7 @@ def profile_run(browser, context, goal, web_url, engine):
     journey = Journey(page, context, book)
     journey.facts = {}
     observation = None
+    cut = None
     try:
         page.goto(web_url)
         page.get_by_role("button", name="Accueil", exact=True).wait_for()
@@ -441,16 +612,34 @@ def profile_run(browser, context, goal, web_url, engine):
                 content=f"html {{ font-size:{context.text_scale*100}% !important; }}"
             )
         journey.run(goal)
+        cut = len(journey.trace)
+        journey.catalogue(goal)
     except (Blocked, BrowserError) as error:
         observation = str(error).split("Call log:")[0].strip()
     actions = sum("action" in event for event in journey.trace)
     tabs = sum(event.get("tabulations", 0) for event in journey.trace)
-    if tabs > 18:
-        journey.friction.append(
-            f"{tabs} tabulations sur le parcours (seuil d’inspection : 18)."
-        )
-    if actions > LIMITS[goal]:
-        journey.friction.append(f"{actions} gestes pour une cible de {LIMITS[goal]}.")
+    segments = {}
+    for name, events, budget in (
+        (
+            goal,
+            journey.trace if cut is None else journey.trace[:cut],
+            LIMITS.get(goal, 0),
+        ),
+        ("catalogue", journey.trace[cut:] if cut is not None else [], 18),
+    ):
+        if not events:
+            continue
+        gestures = sum("action" in event for event in events)
+        keystrokes = sum(event.get("tabulations", 0) for event in events)
+        segments[name] = {"gestes": gestures, "tabulations": keystrokes}
+        if keystrokes > 18:
+            journey.friction.append(
+                f"{name} : {keystrokes} tabulations (seuil de revue : 18)."
+            )
+        if gestures > budget:
+            journey.friction.append(
+                f"{name} : {gestures} gestes (seuil de revue : {budget})."
+            )
     if page.evaluate("document.documentElement.scrollWidth > innerWidth"):
         journey.friction.append("Débordement horizontal.")
     if network:
@@ -459,6 +648,7 @@ def profile_run(browser, context, goal, web_url, engine):
         )
     result = {
         "profil": profile_name,
+        "persona": persona,
         "contexte": asdict(context),
         "objectif": goal,
         "réussi": observation is None,
@@ -466,6 +656,7 @@ def profile_run(browser, context, goal, web_url, engine):
         "frictions": journey.friction,
         "gestes": actions,
         "tabulations": tabs,
+        "séquences": segments,
         "trace": journey.trace,
         "observations": journey.facts,
         "mutations": book.actions,
@@ -493,9 +684,8 @@ def main():
     if urlparse(args.web).hostname not in ("localhost", "127.0.0.1", "::1"):
         parser.error("--web doit cibler une instance locale.")
     profiles = [
-        (ctx, goal)
-        for goal in GOALS
-        for ctx in CONTEXTS
+        (ctx, goal, persona)
+        for ctx, goal, persona in generate_profiles(CONTEXTS, GOALS)
         if args.profil in (None, goal + "/" + ctx.name)
     ]
     if not profiles:
@@ -504,13 +694,28 @@ def main():
     if not module.exists():
         parser.error("Compiler packages/shared avant l’audit.")
     opener = build_opener(ProxyHandler({}))
-    client_url = args.web.rstrip("/") + "/food.js"
 
-    def client_digest():
-        with opener.open(client_url, timeout=5) as response:
-            return hashlib.sha256(response.read()).hexdigest()
+    def client_digests():
+        files = (
+            "food.js",
+            "food.css",
+            "local-assistant.js",
+            "recipe-catalog.js",
+            "catalog-ingredients.js",
+        )
+        digests = {}
+        for file in files:
+            try:
+                with opener.open(
+                    args.web.rstrip("/") + "/" + file, timeout=5
+                ) as response:
+                    digests[file] = hashlib.sha256(response.read()).hexdigest()
+            except HTTPError as error:
+                if error.code != 404 or file in ("food.js", "food.css"):
+                    raise
+        return digests
 
-    digest = client_digest()
+    digests = client_digests()
     engine = subprocess.Popen(
         ["node", str(Path(__file__).with_name("domain.mjs")), str(module)],
         stdin=subprocess.PIPE,
@@ -523,8 +728,8 @@ def main():
                 executable_path=args.chromium, args=["--no-sandbox"]
             )
             results = []
-            for ctx, goal in profiles:
-                result = profile_run(browser, ctx, goal, args.web, engine)
+            for ctx, goal, persona in profiles:
+                result = profile_run(browser, ctx, goal, persona, args.web, engine)
                 results.append(result)
                 print(
                     result["profil"],
@@ -539,12 +744,14 @@ def main():
     report = {
         "chromium": version,
         "mesure_utc": datetime.now(timezone.utc).isoformat(),
-        "client_web_sha256": digest,
+        "client_web_sha256": digests["food.js"],
+        "fichiers_web_sha256": digests,
+        "catalogue": "Trois recettes synthétiques, routes de lecture interceptées, réducteur de courses réel.",
         "surface": "web",
         "synthétique": True,
         "profils": results,
     }
-    if digest != client_digest():
+    if digests != client_digests():
         raise SystemExit(
             "Le client a été reconstruit pendant la mesure. Relancer le panel."
         )

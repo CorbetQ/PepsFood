@@ -515,11 +515,17 @@ private fun FoodApp(accent: String, setAccent: (String) -> Unit) {
                                             },
                                         )
                                         Text(
-                                            item.getString("name") +
-                                                " · " +
-                                                quantity(item.getInt("quantity")) +
-                                                " " +
-                                                item.getString("unit")
+                                            if (
+                                                item.getInt("quantity") == 1000 &&
+                                                    item.getString("unit") == "pièce"
+                                            )
+                                                item.getString("name")
+                                            else
+                                                item.getString("name") +
+                                                    " · " +
+                                                    quantity(item.getInt("quantity")) +
+                                                    " " +
+                                                    item.getString("unit")
                                         )
                                     }
                                 }
